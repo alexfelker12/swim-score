@@ -83,6 +83,7 @@ export function ParticipantRows({
         return (
           <PlayerRow
             key={participant.id}
+            data-participant={participant.id}
             state={
               out
                 ? "out"
@@ -106,6 +107,7 @@ export function ParticipantRows({
                 <Badge variant="muted">zählt</Badge>
               ) : null}
             </PlayerRowTitle>
+            {swimming ? <PlayerRowWater /> : null}
             {out ? (
               <PlayerRowOut />
             ) : swimming ? (
@@ -129,8 +131,9 @@ const playerRowVariants = cva(
     variants: {
       state: {
         default: "border-border",
-        /** The Swimmer: blue border. */
-        swimmer: "border-swimmer",
+        /** The Swimmer: blue border, gently bobbing like a boat. */
+        swimmer:
+          "border-swimmer motion-safe:animate-bob [[data-motion=reduced]_&]:animate-none",
         /** Waiting for who threw the Bomb: yellow border. */
         bomb: "border-bomb",
         /** Out: dashed, see-through, keeps its place. */
@@ -218,6 +221,41 @@ export function PlayerRowName({ className, ...props }: ComponentProps<"span">) {
       )}
       {...props}
     />
+  )
+}
+
+/**
+ * The water around the Swimmer's row: bubbles rising now and then, and
+ * once in a while a shark fin passing by. Nothing with reduced motion.
+ */
+export function PlayerRowWater() {
+  return (
+    <span
+      aria-hidden="true"
+      data-slot="player-row-water"
+      className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit] motion-reduce:hidden [[data-motion=reduced]_&]:hidden"
+    >
+      {[
+        "left-[38%] size-1.5 [animation-delay:0s]",
+        "left-[46%] size-2 [animation-delay:1.3s]",
+        "left-[57%] size-1 [animation-delay:2.1s]",
+        "left-[64%] size-1.5 [animation-delay:3.4s]",
+      ].map((bubble) => (
+        <span
+          key={bubble}
+          className={cn(
+            "absolute bottom-0 animate-bubble rounded-full border border-swimmer opacity-0",
+            bubble
+          )}
+        />
+      ))}
+      <svg
+        viewBox="0 0 24 16"
+        className="absolute -bottom-px left-0 h-4 w-6 animate-fin fill-swimmer opacity-0"
+      >
+        <path d="M2 16 C8 13 12 6 18 0 C17 6 18 12 22 16 Z" />
+      </svg>
+    </span>
   )
 }
 

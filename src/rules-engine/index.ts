@@ -182,6 +182,95 @@ export function preview(
   }
 }
 
+/**
+ * What happened between two Event logs of the same Game shown one after
+ * the other: one Event recorded, the last one taken back, or a Tiebreak
+ * added to the last loss. Anything else (no change, several steps at once,
+ * a different log) is no single step and gives null.
+ */
+export type Change =
+  | {
+      type: "recorded"
+      event: GameEvent
+      effects: Effects
+      before: GameState
+      after: GameState
+    }
+  | { type: "undone"; event: GameEvent; before: GameState; after: GameState }
+  | {
+      type: "tiebreakAdded"
+      loser: ParticipantId
+      /** Everyone in the Tiebreak, the loser included. */
+      tiebreak: Array<ParticipantId>
+    }
+
+export function changeBetween(
+  ruleSet: RuleSet,
+  seatingOrder: ReadonlyArray<ParticipantId>,
+  before: ReadonlyArray<GameEvent>,
+  after: ReadonlyArray<GameEvent>
+): Change | null {
+  const sameStart = (length: number) =>
+    before.slice(0, length).every((event, i) => sameEvent(event, after[i]))
+  if (after.length === before.length + 1 && sameStart(before.length)) {
+    const state = replay(ruleSet, seatingOrder, before)
+    const event = after[before.length]
+    const result = preview(state, ruleSet, event)
+    if (!result.ok) return null
+    return {
+      type: "recorded",
+      event,
+      effects: result.effects,
+      before: state,
+      after: result.state,
+    }
+  }
+  if (after.length === before.length - 1 && sameStart(after.length)) {
+    return {
+      type: "undone",
+      event: before[after.length],
+      before: replay(ruleSet, seatingOrder, before),
+      after: replay(ruleSet, seatingOrder, after),
+    }
+  }
+  const last = before.length - 1
+  if (after.length === before.length && last >= 0 && sameStart(last)) {
+    const was = before[last]
+    const is = after[last]
+    if (
+      was.type === "lost" &&
+      is.type === "lost" &&
+      was.loser === is.loser &&
+      !was.tiebreak &&
+      is.tiebreak
+    ) {
+      return { type: "tiebreakAdded", loser: is.loser, tiebreak: is.tiebreak }
+    }
+  }
+  return null
+}
+
+/** Field by field: the same Event may come with its fields in another order. */
+function sameEvent(a: GameEvent, b: GameEvent): boolean {
+  const sameList = (x?: ReadonlyArray<string>, y?: ReadonlyArray<string>) =>
+    (x ?? []).length === (y ?? []).length &&
+    (x ?? []).every((id, i) => id === y?.[i])
+  switch (a.type) {
+    case "lost":
+      return (
+        b.type === "lost" &&
+        a.loser === b.loser &&
+        sameList(a.tiebreak, b.tiebreak)
+      )
+    case "bomb":
+      return (
+        b.type === "bomb" && a.thrower === b.thrower && a.swimmer === b.swimmer
+      )
+    case "extraRound":
+      return b.type === "extraRound"
+  }
+}
+
 /** Whether the Event may be recorded next, and if not, why. */
 export function validate(
   state: GameState,

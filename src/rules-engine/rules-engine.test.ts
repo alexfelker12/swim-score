@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
+  changeBetween,
   preview,
   replay,
   standardRuleSet,
@@ -642,6 +643,87 @@ describe("validating an Event", () => {
         reason: { code: "participantOut", participant: "Ben" },
       })
     )
+  })
+})
+
+describe("the change between two shown Event logs", () => {
+  const seating = ["Anna", "Ben", "Carla"]
+  const between = (before: Array<GameEvent>, after: Array<GameEvent>) =>
+    changeBetween(standardRuleSet, seating, before, after)
+
+  it("is the one Event recorded, with what it did", () => {
+    const before = times(2, lost("Ben"))
+
+    const change = between(before, [...before, lost("Ben")])
+
+    expect(change).toMatchObject({
+      type: "recorded",
+      event: lost("Ben"),
+      effects: { lostLife: [], becameSwimmer: "Ben", out: [], winner: null },
+      before: { swimmer: null },
+      after: { swimmer: "Ben" },
+    })
+  })
+
+  it("is the last Event taken back", () => {
+    const before = [lost("Ben"), bomb("Carla")]
+
+    const change = between(before, [lost("Ben")])
+
+    expect(change).toMatchObject({
+      type: "undone",
+      event: bomb("Carla"),
+      before: { round: 3 },
+      after: { round: 2 },
+    })
+  })
+
+  it("is a Tiebreak added to the last loss", () => {
+    const before = [lost("Ben")]
+
+    const change = between(before, [
+      lost("Ben", { tiebreak: ["Ben", "Carla"] }),
+    ])
+
+    expect(change).toMatchObject({
+      type: "tiebreakAdded",
+      loser: "Ben",
+      tiebreak: ["Ben", "Carla"],
+    })
+  })
+
+  it("knows an Event by its fields, in whatever order they come", () => {
+    const before: Array<GameEvent> = [
+      { tiebreak: ["Ben", "Anna"], loser: "Ben", type: "lost" },
+    ]
+
+    const change = between(before, [
+      lost("Ben", { tiebreak: ["Ben", "Anna"] }),
+      bomb("Carla"),
+    ])
+
+    expect(change).toMatchObject({ type: "recorded", event: bomb("Carla") })
+  })
+
+  it.each([
+    { case: "nothing changed", before: [lost("Ben")], after: [lost("Ben")] },
+    {
+      case: "several Events came at once (sent after being offline)",
+      before: [lost("Ben")],
+      after: [lost("Ben"), lost("Carla"), lost("Anna")],
+    },
+    {
+      case: "several Events were taken back at once",
+      before: [lost("Ben"), lost("Carla"), lost("Anna")],
+      after: [lost("Ben")],
+    },
+    {
+      case: "the log was replaced (another Scorekeeper's Rounds)",
+      before: [lost("Ben"), lost("Carla")],
+      after: [lost("Ben"), lost("Anna")],
+    },
+  ])("is nothing when $case", ({ before, after }) => {
+    expect(between(before, after)).toBeNull()
   })
 })
 

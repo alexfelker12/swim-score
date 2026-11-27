@@ -7,6 +7,10 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
+    /* The Swimmer's row (#64): bobbing, bubbles, a fin now and then. */
+    --animate-bob: bob 3.2s ease-in-out infinite;
+    --animate-bubble: bubble 4.6s ease-out infinite;
+    --animate-fin: fin 15s linear 4s infinite;
     --color-destructive-foreground: var(--destructive-foreground);
     --color-primary-muted: var(--primary-muted);
     --color-swimmer: var(--swimmer);
@@ -282,3 +286,54 @@
     }
 }
 
+
+/* The Swimmer's row (#64), see PlayerRow and PlayerRowWater. `translate`
+   leaves `scale` free for the press feedback; no rotation, which frays the
+   row's border. */
+@keyframes bob {
+    0%, 100% {
+        translate: 0 0;
+    }
+    25% {
+        translate: 0 -2px;
+    }
+    75% {
+        translate: 0 2px;
+    }
+}
+
+@keyframes bubble {
+    0% {
+        translate: 0 0;
+        opacity: 0;
+    }
+    10% {
+        opacity: 0.8;
+    }
+    60% {
+        translate: 3px -40px;
+        opacity: 0;
+    }
+    100% {
+        translate: 3px -40px;
+        opacity: 0;
+    }
+}
+
+@keyframes fin {
+    0% {
+        translate: -30px 0;
+        opacity: 0;
+    }
+    2% {
+        opacity: 0.9;
+    }
+    22% {
+        translate: 520px 0;
+        opacity: 0.9;
+    }
+    23%, 100% {
+        translate: 520px 0;
+        opacity: 0;
+    }
+}
