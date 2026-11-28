@@ -9,30 +9,16 @@ import {
   useSyncExternalStore,
 } from "react"
 import { createPortal } from "react-dom"
-import {
-  Bell,
-  Bomb,
-  Clock,
-  Crown,
-  Droplet,
-  Ghost,
-  Heart,
-  Laugh,
-  LifeBuoy,
-  Rewind,
-  ShieldCheck,
-  Skull,
-  Sparkle,
-  Swords,
-  Trophy,
-} from "lucide-react"
+import { Sparkle } from "lucide-react"
 import { cva } from "class-variance-authority"
 import { playSound } from "@/lib/game-sounds"
+import { effectThemes, useEffectTheme } from "@/lib/effect-themes"
 import { cuesFor } from "@/lib/game-cues"
 import { changeBetween } from "@/rules-engine"
 import { cn } from "@/lib/utils"
 import type { CSSProperties, ReactNode } from "react"
 import type { Cue, CueType, WinnerKind } from "@/lib/game-cues"
+import type { EffectTheme, Lettering } from "@/lib/effect-themes"
 import type { GameEvent, RuleSet } from "@/rules-engine"
 
 // The Game's animations and sounds (#64). `GameEffects` holds the stage the
@@ -42,11 +28,18 @@ import type { GameEvent, RuleSet } from "@/rules-engine"
 // while one still runs.
 //
 // Effects on a Participant find their row by `data-participant` (set by
-// `ParticipantRows`); rows that are not on screen are skipped.
+// `ParticipantRows`); rows that are not on screen are skipped. What the
+// effects show and play comes from the effect theme (`src/lib/effect-themes`).
 
 type Play = (cues: ReadonlyArray<Cue>) => void
 
 const PlayContext = createContext<Play>(() => {})
+const ThemeContext = createContext<EffectTheme>(effectThemes.comic)
+
+/** The effect theme of the stage, for the effects on it. */
+function useTheme() {
+  return useContext(ThemeContext)
+}
 
 /** Plays cues on the nearest `GameEffects`; does nothing outside one. */
 export function useGameEffects(): Play {
@@ -90,7 +83,8 @@ function usePrefersReducedMotion() {
 /**
  * The stage for the Game's effects, over the page it wraps. With reduced
  * motion (the device's setting, or `reducedMotion`) effects only fade
- * gently and nothing moves; sounds follow the sound switch alone.
+ * gently and nothing moves; sounds follow the sound switch alone. The
+ * effects come in the effect theme chosen on the device.
  */
 export function GameEffects({
   reducedMotion,
@@ -100,6 +94,9 @@ export function GameEffects({
   reducedMotion?: boolean
   children: ReactNode
 }) {
+  const [theme] = useEffectTheme()
+  const sounds = useRef(theme)
+  sounds.current = theme
   const systemReduced = usePrefersReducedMotion()
   const reduced = useRef(false)
   reduced.current = reducedMotion ?? systemReduced
@@ -127,7 +124,7 @@ export function GameEffects({
     (cues) => {
       for (const cue of cues) {
         later(cue.at ?? 0, () => {
-          playSounds(cue)
+          playSounds(cue, sounds.current)
           const key = nextKey.current++
           setItems((shown) => [
             ...shown,
@@ -149,15 +146,21 @@ export function GameEffects({
       {children}
       {mounted
         ? createPortal(
-            <div
-              aria-hidden="true"
-              data-slot="effect-stage"
-              className="pointer-events-none fixed inset-0 z-40 overflow-hidden"
-            >
-              {items.map((item) => (
-                <CueView key={item.key} cue={item.cue} reduced={item.reduced} />
-              ))}
-            </div>,
+            <ThemeContext.Provider value={theme}>
+              <div
+                aria-hidden="true"
+                data-slot="effect-stage"
+                className="pointer-events-none fixed inset-0 z-40 overflow-hidden"
+              >
+                {items.map((item) => (
+                  <CueView
+                    key={item.key}
+                    cue={item.cue}
+                    reduced={item.reduced}
+                  />
+                ))}
+              </div>
+            </ThemeContext.Provider>,
             document.body
           )
         : null}
@@ -195,54 +198,54 @@ export function useGameCues({
   }, [events, ruleSet, seatingOrder, play])
 }
 
-function playSounds(cue: Cue) {
+function playSounds(cue: Cue, { sounds }: EffectTheme) {
   switch (cue.type) {
     case "lifeLost":
-      if (cue.sound !== false) playSound("bonk")
+      if (cue.sound !== false) playSound(sounds.hit)
       return
     case "bomb":
-      playSound("fuse")
-      playSound("explosion", 0.8)
+      playSound(sounds.fuse)
+      playSound(sounds.blast, 0.8)
       return
     case "tiebreak":
-      playSound("clang")
+      playSound(sounds.clash)
       return
     case "extraRound":
-      playSound("gong")
+      playSound(sounds.bell)
       return
     case "swimmer":
-      playSound("splash")
+      playSound(sounds.splash)
       return
     case "out":
-      if (cue.drowned) playSound("glug")
-      if (cue.ids.some((id) => id !== cue.drowned)) playSound("sadTrombone")
+      if (cue.drowned) playSound(sounds.drown)
+      if (cue.ids.some((id) => id !== cue.drowned)) playSound(sounds.out)
       return
     case "dealer":
       return
     case "start":
-      playSound("deal")
-      playSound("countdown", 0.2)
+      playSound(sounds.deal)
+      playSound(sounds.countdown, 0.2)
       return
     case "undo":
-      playSound("rewind")
+      playSound(sounds.undo)
       return
     case "winner":
       playSound(
         cue.kind === "unbreakable"
-          ? "fanfareUnbreakable"
+          ? sounds.winUnbreakable
           : cue.kind === "untouchable"
-            ? "fanfareUntouchable"
-            : "fanfare"
+            ? sounds.winUntouchable
+            : sounds.win
       )
       return
     case "closeCall":
-      playSound("heartbeat")
+      playSound(sounds.heartbeat)
       return
     case "bomber":
-      playSound("jingle")
+      playSound(sounds.bomber)
       return
     case "longGame":
-      playSound("tick")
+      playSound(sounds.longGame)
       return
   }
 }
@@ -258,11 +261,7 @@ function CueView({ cue, reduced }: { cue: Cue; reduced: boolean }) {
     case "tiebreak":
       return <Tiebreak ids={cue.ids} reduced={reduced} />
     case "extraRound":
-      return (
-        <Banner tone="boxing" reduced={reduced} icon={<Bell />}>
-          Runde {cue.deal}
-        </Banner>
-      )
+      return <ExtraRound deal={cue.deal} reduced={reduced} />
     case "swimmer":
       return <BecameSwimmer id={cue.id} reduced={reduced} />
     case "out":
@@ -278,11 +277,7 @@ function CueView({ cue, reduced }: { cue: Cue; reduced: boolean }) {
     case "closeCall":
       return <CloseCall reduced={reduced} />
     case "bomber":
-      return (
-        <Banner tone="bomb" reduced={reduced} icon={<Bomb />}>
-          Bombenleger!
-        </Banner>
-      )
+      return <Bomber reduced={reduced} />
     case "longGame":
       return <SweatingClock reduced={reduced} />
   }
@@ -466,12 +461,52 @@ function Tint({
   )
 }
 
-/** Comic lettering: "BONK!", "BOOM!". */
-function ComicWord({
+type LetteringSize = "small" | "word" | "label" | "big" | "huge"
+
+/** Words on the stage, in the theme's lettering. */
+const letteringVariants = cva(
+  "whitespace-nowrap [-webkit-text-stroke:6px_var(--background)] [paint-order:stroke_fill]",
+  {
+    variants: {
+      lettering: {
+        comic: "font-black tracking-tight uppercase italic",
+        arcade:
+          "font-arcade uppercase [-webkit-text-stroke:4px_var(--background)] [text-shadow:3px_3px_0_var(--background)]",
+        medieval: "font-medieval",
+      },
+      size: { small: "", word: "", label: "", big: "", huge: "" },
+    },
+    compoundVariants: [
+      { lettering: "comic", size: "small", className: "text-2xl" },
+      { lettering: "comic", size: "word", className: "text-3xl" },
+      { lettering: "comic", size: "label", className: "text-4xl" },
+      { lettering: "comic", size: "big", className: "text-5xl" },
+      { lettering: "comic", size: "huge", className: "text-8xl" },
+      { lettering: "arcade", size: "small", className: "text-sm" },
+      { lettering: "arcade", size: "word", className: "text-base" },
+      { lettering: "arcade", size: "label", className: "text-xl" },
+      { lettering: "arcade", size: "big", className: "text-2xl" },
+      { lettering: "arcade", size: "huge", className: "text-6xl" },
+      { lettering: "medieval", size: "small", className: "text-3xl" },
+      { lettering: "medieval", size: "word", className: "text-4xl" },
+      { lettering: "medieval", size: "label", className: "text-5xl" },
+      { lettering: "medieval", size: "big", className: "text-6xl" },
+      { lettering: "medieval", size: "huge", className: "text-8xl" },
+    ],
+  }
+)
+
+function useLettering(size: LetteringSize) {
+  return letteringVariants({ lettering: useTheme().lettering, size })
+}
+
+/** A word popping up and fading: "BONK!", "Getroffen!". */
+function Word({
   x,
   y,
   tilt = -8,
   delay = 0,
+  size = "word",
   className,
   children,
 }: {
@@ -479,17 +514,16 @@ function ComicWord({
   y: number
   tilt?: number
   delay?: number
+  size?: LetteringSize
   className?: string
   children: ReactNode
 }) {
+  const lettering = useLettering(size)
   return (
     <At
       x={x}
       y={y}
-      className={cn(
-        "text-3xl font-black tracking-tight whitespace-nowrap italic [-webkit-text-stroke:5px_var(--background)] [paint-order:stroke_fill]",
-        className
-      )}
+      className={cn(lettering, className)}
       keyframes={[
         { transform: `scale(0) rotate(${tilt}deg)`, opacity: 0 },
         {
@@ -602,6 +636,7 @@ function Bubbles({
 
 /** A heart over the row's lives that bursts into splinters. */
 function HeartBreaks({ box, delay = 0 }: { box: Box; delay?: number }) {
+  const { icons, pieces } = useTheme()
   const x = box.left + box.width - 62
   const y = box.top + box.height / 2
   return (
@@ -618,14 +653,12 @@ function HeartBreaks({ box, delay = 0 }: { box: Box; delay?: number }) {
         ]}
         options={{ duration: 380, delay, easing: "ease-out" }}
       >
-        <Heart className="size-9 fill-current" />
+        <icons.hit
+          className="size-9 fill-destructive-muted"
+          strokeWidth={2.4}
+        />
       </At>
-      <Burst
-        x={x}
-        y={y}
-        delay={delay + 340}
-        className="size-2 bg-destructive [clip-path:polygon(50%_0,100%_100%,0_100%)]"
-      />
+      <Burst x={x} y={y} delay={delay + 340} className={pieces.shard} />
     </>
   )
 }
@@ -682,18 +715,19 @@ function HitRowWithWord({
   box: Box
   reduced: boolean
 }) {
+  const word = useTheme().words.hit
   return (
     <>
       <HitRow id={id} box={box} reduced={reduced} />
-      {reduced ? null : (
-        <ComicWord
+      {reduced || !word ? null : (
+        <Word
           x={box.left + box.width * 0.55}
           y={box.top + 4}
           className="text-destructive"
           delay={60}
         >
-          BONK!
-        </ComicWord>
+          {word}
+        </Word>
       )}
     </>
   )
@@ -718,6 +752,7 @@ function BombThrown({
   })
   const boxes = useBoxes(hit)
   const [throwerBox] = useState(() => boxOf(rowOf(thrower)))
+  const { icons, words, pieces } = useTheme()
   const blast = 800
   useOnStage(() => {
     const row = rowOf(thrower)
@@ -761,8 +796,8 @@ function BombThrown({
             }}
           >
             <span className="relative block">
-              <Bomb
-                className="size-14 fill-foreground text-foreground"
+              <icons.bomb
+                className={cn("size-14", pieces.projectile)}
                 strokeWidth={2.2}
               />
               <Piece
@@ -807,17 +842,18 @@ function BombThrown({
             count={14}
             distance={130}
             delay={blast}
-            className="size-2.5 rounded-[2px] bg-foreground"
+            className={pieces.debris}
           />
-          <ComicWord
+          <Word
             x={target.x}
             y={target.y}
             tilt={-6}
             delay={blast + 60}
-            className="text-5xl text-bomb"
+            size="big"
+            className="text-bomb"
           >
-            BOOM!
-          </ComicWord>
+            {words.blast}
+          </Word>
           {throwerBox ? (
             <At
               x={throwerBox.left + throwerBox.width - 62}
@@ -830,7 +866,7 @@ function BombThrown({
               ]}
               options={{ duration: 2000, delay: blast + 200 }}
             >
-              <Laugh className="size-9" strokeWidth={2.4} />
+              <icons.thrower className="size-9" strokeWidth={2.4} />
             </At>
           ) : null}
         </>
@@ -875,6 +911,7 @@ function Tiebreak({
     return box ? center(box) : null
   })
   const boxes = useBoxes(ids)
+  const { icons } = useTheme()
   return (
     <>
       {middle ? (
@@ -909,7 +946,7 @@ function Tiebreak({
           }
           options={{ duration: 1500 }}
         >
-          <Swords className="size-10" strokeWidth={2.2} />
+          <icons.tiebreak className="size-10" strokeWidth={2.2} />
         </At>
       ) : null}
       {middle && !reduced ? (
@@ -1001,17 +1038,79 @@ function TurnedCard({
 }
 
 const bannerVariants = cva(
-  "flex items-center gap-3 rounded-2xl border-[3px] px-6 py-3 text-4xl font-black tracking-tight whitespace-nowrap uppercase italic shadow-xl [&_svg]:size-9 [&_svg]:shrink-0",
+  "flex items-center gap-3 whitespace-nowrap shadow-xl [&_svg]:shrink-0",
   {
     variants: {
+      lettering: {
+        comic:
+          "rounded-2xl border-[3px] px-6 py-3 text-4xl font-black tracking-tight uppercase italic [&_svg]:size-9",
+        arcade:
+          "rounded-none border-4 px-5 py-4 font-arcade text-lg uppercase [&_svg]:size-6",
+        medieval:
+          "rounded-sm border-y-[6px] border-double px-7 pt-1 pb-2 font-medieval text-5xl [&_svg]:size-9",
+      },
       tone: {
-        /** The Extra Round, like a boxing round card. */
-        boxing: "border-destructive bg-foreground text-background",
-        bomb: "border-bomb bg-bomb-muted text-bomb",
+        /** The Extra Round. */
+        round: "",
+        bomb: "",
       },
     },
+    compoundVariants: [
+      // Like a boxing round card.
+      {
+        lettering: "comic",
+        tone: "round",
+        className: "border-destructive bg-foreground text-background",
+      },
+      {
+        lettering: "comic",
+        tone: "bomb",
+        className: "border-bomb bg-bomb-muted text-bomb",
+      },
+      {
+        lettering: "arcade",
+        tone: "round",
+        className:
+          "border-primary bg-background text-primary shadow-[6px_6px_0_var(--primary)]",
+      },
+      {
+        lettering: "arcade",
+        tone: "bomb",
+        className:
+          "border-bomb bg-background text-bomb shadow-[6px_6px_0_var(--bomb)]",
+      },
+      // A herald's banner.
+      {
+        lettering: "medieval",
+        tone: "round",
+        className: "border-bomb bg-card text-foreground",
+      },
+      {
+        lettering: "medieval",
+        tone: "bomb",
+        className: "border-destructive bg-card text-bomb",
+      },
+    ],
   }
 )
+
+function ExtraRound({ deal, reduced }: { deal: number; reduced: boolean }) {
+  const { icons, words } = useTheme()
+  return (
+    <Banner tone="round" reduced={reduced} icon={<icons.extraRound />}>
+      {words.extraRound(deal)}
+    </Banner>
+  )
+}
+
+function Bomber({ reduced }: { reduced: boolean }) {
+  const { icons, words } = useTheme()
+  return (
+    <Banner tone="bomb" reduced={reduced} icon={<icons.bomber />}>
+      {words.bomber}
+    </Banner>
+  )
+}
 
 /** Big lettering slammed into the middle of the screen. */
 function Banner({
@@ -1020,11 +1119,12 @@ function Banner({
   reduced,
   children,
 }: {
-  tone: "boxing" | "bomb"
+  tone: "round" | "bomb"
   icon: ReactNode
   reduced: boolean
   children: ReactNode
 }) {
+  const { lettering } = useTheme()
   return (
     <At
       x={window.innerWidth / 2}
@@ -1054,7 +1154,7 @@ function Banner({
       }
       options={{ duration: 1800, easing: "ease-out" }}
     >
-      <div className={bannerVariants({ tone })}>
+      <div className={bannerVariants({ lettering, tone })}>
         {icon}
         {children}
       </div>
@@ -1064,6 +1164,7 @@ function Banner({
 
 /** A splash and a lifebuoy dropping onto the new Swimmer's row. */
 function BecameSwimmer({ id, reduced }: { id: string; reduced: boolean }) {
+  const { icons } = useTheme()
   const [box] = useState(() => boxOf(rowOf(id)))
   if (!box) return null
   if (reduced) return <Tint box={box} tone="swimmer" strength={0.3} />
@@ -1102,7 +1203,7 @@ function BecameSwimmer({ id, reduced }: { id: string; reduced: boolean }) {
         ]}
         options={{ duration: 1600, easing: "ease-out" }}
       >
-        <LifeBuoy className="size-11" strokeWidth={2.4} />
+        <icons.swimmer className="size-11" strokeWidth={2.4} />
       </At>
       <Bubbles box={box} count={6} rise={40} />
     </>
@@ -1111,7 +1212,7 @@ function BecameSwimmer({ id, reduced }: { id: string; reduced: boolean }) {
 
 /**
  * Out: the row tips over and a ghost rises from a skull; the Swimmer
- * drowns instead, sinking with bubbles ("Gluck gluck").
+ * drowns instead, sinking with bubbles.
  */
 function WentOut({
   ids,
@@ -1123,6 +1224,7 @@ function WentOut({
   reduced: boolean
 }) {
   const boxes = useBoxes(ids)
+  const { icons, words } = useTheme()
   useOnStage(() => {
     if (reduced) return
     for (const id of ids) {
@@ -1165,15 +1267,16 @@ function WentOut({
       <span key={id}>
         <Tint box={box} tone="swimmer" strength={0.35} />
         <Bubbles box={box} count={10} rise={80} />
-        <ComicWord
+        <Word
           x={x}
           y={box.top - 6}
           tilt={-4}
           delay={300}
-          className="text-2xl text-swimmer"
+          size="small"
+          className="text-swimmer"
         >
-          Gluck gluck
-        </ComicWord>
+          {words.drowned}
+        </Word>
       </span>
     ) : (
       <span key={id}>
@@ -1188,7 +1291,7 @@ function WentOut({
           ]}
           options={{ duration: 1500 }}
         >
-          <Skull className="size-10" strokeWidth={2.2} />
+          <icons.out className="size-10" strokeWidth={2.2} />
         </At>
         <At
           x={box.left + box.width - 62}
@@ -1202,8 +1305,20 @@ function WentOut({
           ]}
           options={{ duration: 1500, delay: 600, easing: "ease-out" }}
         >
-          <Ghost className="size-9" strokeWidth={2.2} />
+          <icons.soul className="size-9" strokeWidth={2.2} />
         </At>
+        {words.out ? (
+          <Word
+            x={box.left + box.width * 0.4}
+            y={y}
+            tilt={-3}
+            delay={250}
+            size="small"
+            className="text-destructive"
+          >
+            {words.out}
+          </Word>
+        ) : null}
       </span>
     )
   })
@@ -1252,7 +1367,7 @@ function DealerMoves({ from, to }: { from: string; to: string }) {
   ))
 }
 
-/** Cards dealt onto every row, then "3, 2, 1, Schwimmen!". */
+/** Cards dealt onto every row, then the countdown ("3, 2, 1, Schwimmen!"). */
 function GameStarts({
   ids,
   reduced,
@@ -1262,7 +1377,9 @@ function GameStarts({
 }) {
   const boxes = useBoxes(ids)
   const origin = { x: window.innerWidth / 2, y: window.innerHeight + 40 }
-  const steps = ["3", "2", "1", "Schwimmen!"]
+  const steps = useTheme().words.countdown
+  const count = useLettering("huge")
+  const go = useLettering("big")
   return (
     <>
       {reduced
@@ -1303,10 +1420,11 @@ function GameStarts({
           key={step}
           x={window.innerWidth / 2}
           y={window.innerHeight * 0.42}
-          className={cn(
-            "font-black tracking-tight whitespace-nowrap italic [-webkit-text-stroke:6px_var(--background)] [paint-order:stroke_fill]",
-            i === 3 ? "text-5xl text-swimmer" : "text-8xl text-primary"
-          )}
+          className={
+            i === steps.length - 1
+              ? cn(go, "text-swimmer")
+              : cn(count, "text-primary")
+          }
           keyframes={
             reduced
               ? [
@@ -1322,7 +1440,10 @@ function GameStarts({
                   { transform: "scale(0.7)", opacity: 0 },
                 ]
           }
-          options={{ duration: i === 3 ? 900 : 700, delay: 200 + i * 700 }}
+          options={{
+            duration: i === steps.length - 1 ? 900 : 700,
+            delay: 200 + i * 700,
+          }}
         >
           {step}
         </At>
@@ -1331,8 +1452,24 @@ function GameStarts({
   )
 }
 
+/** The label in the corner while a step is taken back. */
+const undoLabelVariants = cva(
+  "flex items-center gap-1.5 bg-foreground px-2.5 py-1 text-background",
+  {
+    variants: {
+      lettering: {
+        comic:
+          "rounded-md font-mono text-xl font-bold [&_svg]:size-5 [&_svg]:fill-current",
+        arcade: "rounded-none font-arcade text-sm [&_svg]:size-4",
+        medieval: "rounded-sm font-medieval text-2xl [&_svg]:size-5",
+      } satisfies Record<Lettering, string>,
+    },
+  }
+)
+
 /** Undo: the screen rewinds like a video tape. */
 function Rewinding({ reduced }: { reduced: boolean }) {
+  const { icons, words, lettering } = useTheme()
   useOnStage(() => {
     if (reduced) return
     pageElement()?.animate(
@@ -1380,7 +1517,10 @@ function Rewinding({ reduced }: { reduced: boolean }) {
         </>
       )}
       <Piece
-        className="top-[calc(env(safe-area-inset-top)+72px)] left-5 flex items-center gap-1.5 rounded-md bg-foreground px-2.5 py-1 font-mono text-xl font-bold text-background [&_svg]:size-5 [&_svg]:fill-current"
+        className={cn(
+          "top-[calc(env(safe-area-inset-top)+72px)] left-5",
+          undoLabelVariants({ lettering })
+        )}
         keyframes={[
           { opacity: 0 },
           { opacity: 1, offset: 0.1 },
@@ -1391,16 +1531,15 @@ function Rewinding({ reduced }: { reduced: boolean }) {
         ]}
         options={{ duration: 950 }}
       >
-        <Rewind />
-        REW
+        <icons.undo />
+        {words.undo}
       </Piece>
     </>
   )
 }
 
-const confettiColors = ["bg-primary", "bg-bomb", "bg-swimmer", "bg-destructive"]
-
 function Confetti() {
+  const { confetti } = useTheme().pieces
   const [pieces] = useState(() =>
     Array.from({ length: 80 }, (_, i) => ({
       x: Math.random() * window.innerWidth,
@@ -1408,18 +1547,13 @@ function Confetti() {
       spin: Math.random() * 900 - 450,
       delay: Math.random() * 700,
       duration: 2200 + Math.random() * 1200,
-      color: confettiColors[i % confettiColors.length],
-      wide: Math.random() > 0.5,
+      shape: confetti[i % confetti.length],
     }))
   )
   return pieces.map((piece, i) => (
     <Piece
       key={i}
-      className={cn(
-        "top-0 rounded-[2px]",
-        piece.color,
-        piece.wide ? "h-2 w-3" : "h-3 w-1.5"
-      )}
+      className={cn("top-0", piece.shape)}
       style={{ left: piece.x }}
       keyframes={[
         { transform: "translate(0, -20px) rotate(0)", opacity: 1 },
@@ -1438,12 +1572,6 @@ function Confetti() {
   ))
 }
 
-const winnerLabels: Record<WinnerKind, string | null> = {
-  plain: null,
-  unbreakable: "Unbreakable",
-  untouchable: "Untouchable",
-}
-
 /**
  * The end: a trophy springs in with a shine and confetti falls. Unbreakable:
  * the lifebuoy turns into a crown; Untouchable: a shining shield.
@@ -1455,6 +1583,7 @@ function WinnerShown({
   kind: WinnerKind
   reduced: boolean
 }) {
+  const { icons, words } = useTheme()
   const x = window.innerWidth / 2
   const y = window.innerHeight * 0.4
   const enter: Array<Keyframe> = reduced
@@ -1471,7 +1600,12 @@ function WinnerShown({
         { transform: "translateY(0) scale(1)", opacity: 1, offset: 0.85 },
         { transform: "translateY(-30px) scale(0.9)", opacity: 0 },
       ]
-  const label = winnerLabels[kind]
+  const label =
+    kind === "unbreakable"
+      ? words.unbreakable
+      : kind === "untouchable"
+        ? words.untouchable
+        : null
   return (
     <>
       {reduced ? null : <Confetti />}
@@ -1501,7 +1635,7 @@ function WinnerShown({
             }
             options={{ duration: 1300 }}
           >
-            <LifeBuoy className="size-28" strokeWidth={1.8} />
+            <icons.unbreakableFrom className="size-28" strokeWidth={1.8} />
           </At>
           <At
             x={x}
@@ -1537,7 +1671,10 @@ function WinnerShown({
             }
             options={{ duration: 2800, delay: reduced ? 600 : 1250 }}
           >
-            <Crown className="size-28 fill-current" strokeWidth={1.6} />
+            <icons.unbreakable
+              className="size-28 fill-bomb-muted"
+              strokeWidth={1.6}
+            />
           </At>
         </>
       ) : (
@@ -1556,12 +1693,15 @@ function WinnerShown({
           }}
         >
           {kind === "untouchable" ? (
-            <ShieldCheck
-              className="size-28 fill-primary-muted"
+            <icons.untouchable
+              className="size-28 fill-primary/35"
               strokeWidth={1.8}
             />
           ) : (
-            <Trophy className="size-28 fill-bomb-muted" strokeWidth={1.8} />
+            <icons.winner
+              className="size-28 fill-bomb-muted"
+              strokeWidth={1.8}
+            />
           )}
         </At>
       )}
@@ -1569,14 +1709,14 @@ function WinnerShown({
         <Shine x={x} y={y} delay={kind === "unbreakable" ? 1450 : 650} />
       )}
       {label ? (
-        <ComicWordHold
+        <WordHold
           x={x}
           y={y + 90}
           delay={kind === "unbreakable" ? 1400 : 700}
           reduced={reduced}
         >
           {label}
-        </ComicWordHold>
+        </WordHold>
       ) : null}
     </>
   )
@@ -1584,6 +1724,7 @@ function WinnerShown({
 
 /** Sparkles flashing around a point: the shine on the trophy. */
 function Shine({ x, y, delay }: { x: number; y: number; delay: number }) {
+  const { sparkle: Twinkle } = useTheme().icons
   return Array.from({ length: 8 }, (_, i) => {
     const angle = (i / 8) * Math.PI * 2
     return (
@@ -1599,14 +1740,14 @@ function Shine({ x, y, delay }: { x: number; y: number; delay: number }) {
         ]}
         options={{ duration: 700, delay: delay + (i % 4) * 120 }}
       >
-        <Sparkle className="size-5 fill-current" />
+        <Twinkle className="size-5 fill-current" />
       </At>
     )
   })
 }
 
 /** Lettering under the trophy that stays while it does. */
-function ComicWordHold({
+function WordHold({
   x,
   y,
   delay,
@@ -1623,7 +1764,7 @@ function ComicWordHold({
     <At
       x={x}
       y={y}
-      className="text-4xl font-black tracking-tight whitespace-nowrap text-primary uppercase italic [-webkit-text-stroke:6px_var(--background)] [paint-order:stroke_fill]"
+      className={cn(useLettering("label"), "text-primary")}
       keyframes={
         reduced
           ? [
@@ -1674,10 +1815,22 @@ function CloseCall({ reduced }: { reduced: boolean }) {
 
 /** A long Game: a clock that sweats. */
 function SweatingClock({ reduced }: { reduced: boolean }) {
+  const { icons, words } = useTheme()
   const x = window.innerWidth / 2
   const y = window.innerHeight * 0.3
   return (
     <>
+      {words.longGame ? (
+        <Word
+          x={x}
+          y={y + 70}
+          tilt={0}
+          size="small"
+          className="text-foreground"
+        >
+          {words.longGame}
+        </Word>
+      ) : null}
       <At
         x={x}
         y={y}
@@ -1723,7 +1876,7 @@ function SweatingClock({ reduced }: { reduced: boolean }) {
         }
         options={{ duration: 2400 }}
       >
-        <Clock className="size-20" strokeWidth={2} />
+        <icons.longGame className="size-20" strokeWidth={2} />
       </At>
       {reduced
         ? null
@@ -1751,7 +1904,7 @@ function SweatingClock({ reduced }: { reduced: boolean }) {
                 easing: "ease-in",
               }}
             >
-              <Droplet className="size-5 fill-current" />
+              <icons.sweat className="size-5 fill-current" />
             </At>
           ))}
     </>

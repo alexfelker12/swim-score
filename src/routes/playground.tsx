@@ -51,11 +51,14 @@ import {
   ItemTitle,
 } from "@/components/ui/item"
 import { Switch } from "@/components/ui/switch"
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { effectThemeList, useEffectTheme } from "@/lib/effect-themes"
 import { describeExtraRound, describeLastEvent, nameOf } from "@/lib/game-text"
 import { useSoundOn } from "@/lib/game-sounds"
 import { preview, replay, standardRuleSet } from "@/rules-engine"
 import type { ReactNode } from "react"
 import type { Cue } from "@/lib/game-cues"
+import type { EffectThemeId } from "@/lib/effect-themes"
 import type { GameEvent } from "@/rules-engine"
 
 /**
@@ -106,6 +109,7 @@ function Playground({
   const [events, setEvents] = useState<Array<GameEvent>>([])
   const [bombMode, setBombMode] = useState(false)
   const [soundOn, setSoundOn] = useSoundOn()
+  const [theme, setTheme] = useEffectTheme()
   const play = useGameEffects()
   const state = replay(ruleSet, seatingOrder, events)
   useGameCues({ ruleSet, seatingOrder, events })
@@ -347,8 +351,20 @@ function Playground({
         <Section>
           <SectionTitle>Einzeln auslösen</SectionTitle>
           <SectionDescription>
-            Jeder Effekt für sich, auf die Zeilen oben.
+            Jeder Effekt für sich, auf die Zeilen oben, im gewählten Theme.
           </SectionDescription>
+          <Tabs
+            value={theme.id}
+            onValueChange={(id) => setTheme(id as EffectThemeId)}
+          >
+            <TabsList aria-label="Theme" className="w-full">
+              {effectThemeList.map((option) => (
+                <TabsTrigger key={option.id} value={option.id}>
+                  {option.name}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
           <div className="grid grid-cols-2 gap-2">
             {single.map((effect) => (
               <Button

@@ -7,13 +7,15 @@ Games get animations and sounds (#64): a heart breaking when someone loses a Lif
 - **Effects come from the step between two shown Event logs.** `changeBetween` in the rules engine compares the Events shown before and after an update: exactly one Event recorded, the last one taken back, or a Tiebreak added to the last loss. Anything else gives no change and plays nothing: the Game as first shown, Rounds sent after being offline, catching up after a lost connection, another Scorekeeper's log. The Scorekeeper sees their own steps at once (optimistic, ADR 0007), so their effects play on the tap; the others' play when the Game reloads live (ADR 0005).
 - **One building block, `GameEffects`** (`src/components/game-effects.tsx`): a stage over the page that takes no taps, `useGameEffects()` to play cues on it and `useGameCues` to play the cues of each step. Which cues a step gives is `cuesFor` (`src/lib/game-cues.ts`); a new effect is a cue type, its view on the stage and its sound.
 - **Effects never block counting.** They run on their own layer with Web Animations; a row is found by `data-participant` and only animated, never replaced, so the next tap works while an effect still runs.
+- **Effect themes bring the assets** (`src/lib/effect-themes`): icons, words, lettering, flying bits and sounds of every effect, as one `EffectTheme` per theme (Comic, Arcade, Ritter). `GameEffects` keeps the choreography: what happens when and where, and the colours of the meaning (red for a lost Life, blue for the Swimmer). The theme is chosen per device. Arcade and Ritter letter in their own fonts (Press Start 2P, Pirata One), loaded on first use.
 - **Sounds are synthesised with Web Audio** (`src/lib/game-sounds.ts`), not played from audio files: nothing to download or keep in the service worker's cache (ADR 0011), and a sound starts on the tap. The sound switch is kept per device, on by default.
 - **Reduced motion** (the device's setting) leaves only gentle fades on the rows; nothing moves, flies or shakes. Sounds follow the sound switch alone.
 
 ## Considered Options
 
 - **Effects from the version number:** a newer version can be a Takeover or a cancelled Game, and says nothing about how many steps came at once.
-- **Audio files:** each one a download and part of the cache of the installed app, and the browser decodes it before the first play.
+- **Audio files:** each one a download and part of the cache of the installed app, and the browser decodes it before the first play. A theme could still bring recorded sounds: a `Sound` is a function that may as well play a decoded file.
+- **Themes as CSS only** (classes swapped by a data attribute): icons, words and sounds can't be swapped that way.
 - **The sound switch on the account** like the theme: whether the phone may make noise depends on the device and the table, not on the person.
 
 ## Consequences

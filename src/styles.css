@@ -3,6 +3,9 @@
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/ibm-plex-sans";
 @import "@fontsource/roboto/500.css";
+/* Lettering of the effect themes Arcade and Ritter (#64); loaded on first use. */
+@import "@fontsource/press-start-2p/latin-400.css";
+@import "@fontsource/pirata-one/latin-400.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -27,6 +30,8 @@
     --color-google-stroke: var(--google-stroke);
     --color-google-text: var(--google-text);
     --font-google: "Google Sans", "Roboto", system-ui, sans-serif;
+    --font-arcade: "Press Start 2P", ui-monospace, monospace;
+    --font-medieval: "Pirata One", Georgia, serif;
     --font-heading: var(--font-sans);
     --font-sans: 'IBM Plex Sans Variable', sans-serif;
     --color-sidebar-ring: var(--sidebar-ring);
