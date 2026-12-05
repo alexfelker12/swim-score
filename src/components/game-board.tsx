@@ -1,9 +1,9 @@
-import { useLayoutEffect, useRef, useState } from "react"
 import { Button as ButtonPrimitive } from "@base-ui/react/button"
 import { cva, type VariantProps } from "class-variance-authority"
-import { Circle, CloudOff, Eye, Waves } from "lucide-react"
+import { Circle, CloudOff, Eye, Heart, Waves } from "lucide-react"
 import { DealerBadge } from "@/components/dealer-badge"
-import { Badge } from "@/components/ui/badge"
+import { useTableMotion } from "@/components/game-effects"
+import { PersonAvatar } from "@/components/person-avatar"
 import { Button } from "@/components/ui/button"
 import {
   formatCountdown,
@@ -19,57 +19,46 @@ import type { ParticipantState } from "@/rules-engine"
 // The Game table: one row per Participant, for the Scorekeeper, the other
 // Participants and Spectators alike.
 
-const ROW_GAP = 6
-
 /**
- * One row per Participant in Seating Order, high enough to fill the space
- * without scrolling (52–88 px), so 9 players fit on a phone.
+ * One row per Participant in Seating Order, all the same height; more than
+ * fit on the phone scroll. How the table moves comes from the device's
+ * effects (`data-effects`, see `useTableMotion`); inside `GameEffects`.
  */
 export function ParticipantRows({
   participants,
   states,
   dealer,
   startingLives,
-  scorekeeperParticipantId = null,
   bombMode = false,
   hideOut = false,
   onTap = null,
 }: {
-  participants: ReadonlyArray<{ id: string; name: string }>
+  participants: ReadonlyArray<{
+    id: string
+    name: string
+    /** The profile picture; none for Spectators. */
+    image?: string | null
+    guest?: boolean
+  }>
   states: Array<ParticipantState>
   dealer: string
   startingLives: number
-  /** Marked "zählt"; only for those who do not keep score themselves. */
-  scorekeeperParticipantId?: string | null
   bombMode?: boolean
   /** Leave out the rows of Participants who are Out. */
   hideOut?: boolean
   /** Null when the viewer does not record, or the Game is about to end. */
   onTap?: ((id: string) => void) | null
 }) {
-  const box = useRef<HTMLDivElement>(null)
-  const [height, setHeight] = useState(64)
+  const motion = useTableMotion()
   const rows = participants
     .map((participant, seat) => ({ participant, state: states[seat] }))
     .filter(({ state }) => !(hideOut && state.status === "out"))
-  const count = rows.length
-  useLayoutEffect(() => {
-    const element = box.current
-    if (!element) return
-    const fit = () => {
-      const free = element.clientHeight - ROW_GAP * (count - 1)
-      setHeight(Math.max(52, Math.min(88, Math.floor(free / count))))
-    }
-    fit()
-    const observer = new ResizeObserver(fit)
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [count])
 
   return (
     <div
-      ref={box}
-      className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-4 pb-2"
+      data-slot="participant-rows"
+      data-effects={motion}
+      className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-4 pt-0.5 pb-3"
     >
       {rows.map(({ participant, state }) => {
         const out = state.status === "out"
@@ -80,6 +69,7 @@ export function ParticipantRows({
             ? "schwimmt"
             : `${state.lives} Leben`
         const tappable = onTap !== null && !out
+        const dealing = participant.id === dealer && !out
         return (
           <PlayerRow
             key={participant.id}
@@ -93,19 +83,22 @@ export function ParticipantRows({
                     ? "swimmer"
                     : "default"
             }
-            height={height}
             onTap={tappable ? () => onTap(participant.id) : undefined}
             aria-label={
-              tappable
+              (tappable
                 ? `${participant.name}, ${status}. Tippen: ${bombMode ? "wirft die Bombe" : "verliert die Runde"}`
-                : `${participant.name}, ${status}`
+                : `${participant.name}, ${status}`) +
+              (dealing ? ", Dealer" : "")
             }
           >
             <PlayerRowTitle>
+              <PersonAvatar
+                size="md"
+                variant={participant.guest ? "guest" : "default"}
+                name={participant.name}
+                image={participant.image}
+              />
               <PlayerRowName>{participant.name}</PlayerRowName>
-              {participant.id === scorekeeperParticipantId ? (
-                <Badge variant="muted">zählt</Badge>
-              ) : null}
             </PlayerRowTitle>
             {swimming ? <PlayerRowWater /> : null}
             {out ? (
@@ -113,11 +106,9 @@ export function ParticipantRows({
             ) : swimming ? (
               <SwimmerLabel />
             ) : (
-              <LifeBar lives={state.lives} of={startingLives} />
+              <LifeHearts lives={state.lives} of={startingLives} />
             )}
-            {participant.id === dealer && !out ? (
-              <DealerBadge placement="corner" />
-            ) : null}
+            {out ? null : <DealerBadge placement="corner" active={dealing} />}
           </PlayerRow>
         )
       })}
@@ -126,14 +117,14 @@ export function ParticipantRows({
 }
 
 const playerRowVariants = cva(
-  "relative flex w-full shrink-0 items-center justify-between gap-3 rounded-[14px] border-[1.5px] bg-card px-4.5 text-left outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+  // State changes fade (Out, Swimmer, Bomb); `still:` switches at once.
+  "relative isolate flex h-17 w-full shrink-0 items-center justify-between gap-3 rounded-[14px] border-[1.5px] bg-card pr-4.5 pl-3 text-left transition-[opacity,border-color,background-color,scale] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary still:transition-none",
   {
     variants: {
       state: {
         default: "border-border",
-        /** The Swimmer: blue border, gently bobbing like a boat. */
-        swimmer:
-          "border-swimmer motion-safe:animate-bob [[data-motion=reduced]_&]:animate-none",
+        /** The Swimmer: blue border; with an extra theme gently bobbing. */
+        swimmer: "border-swimmer still:animate-none show:animate-bob",
         /** Waiting for who threw the Bomb: yellow border. */
         bomb: "border-bomb",
         /** Out: dashed, see-through, keeps its place. */
@@ -145,13 +136,16 @@ const playerRowVariants = cva(
 )
 
 /**
- * A Participant's row in the Game (`i05-schwimmer`). With `onTap` the whole
- * row is a button ("verliert die Runde"); `height` comes from the table so
- * all rows fit, and from 70 px on the name grows.
+ * A Participant's row in the Game (`i05-leben-herzen`), 68 px high: room
+ * for the profile picture and, later, a title under the name. With `onTap`
+ * the whole row is a button ("verliert die Runde").
  *
  * ```tsx
- * <PlayerRow state="swimmer" height={64} onTap={…} aria-label="…">
- *   <PlayerRowTitle><PlayerRowName>Dario</PlayerRowName></PlayerRowTitle>
+ * <PlayerRow state="swimmer" onTap={…} aria-label="…">
+ *   <PlayerRowTitle>
+ *     <PersonAvatar size="md" name="Dario" />
+ *     <PlayerRowName>Dario</PlayerRowName>
+ *   </PlayerRowTitle>
  *   <SwimmerLabel />
  *   <DealerBadge placement="corner" />
  * </PlayerRow>
@@ -159,25 +153,21 @@ const playerRowVariants = cva(
  */
 export function PlayerRow({
   state,
-  height,
   onTap,
   className,
   children,
   ...props
 }: Omit<ComponentProps<"div">, "onClick"> &
   VariantProps<typeof playerRowVariants> & {
-    height: number
     onTap?: () => void
   }) {
   const shared = {
     "data-slot": "player-row",
-    "data-size": height >= 70 ? "lg" : "default",
-    style: { height },
     className: cn(
       "group/player-row",
       playerRowVariants({ state }),
       onTap &&
-        "transition-[background-color,scale] duration-100 active:scale-[0.98] active:bg-muted motion-reduce:active:scale-100",
+        "active:scale-[0.98] active:bg-muted active:duration-100 motion-reduce:active:scale-100",
       className
     ),
   }
@@ -196,7 +186,7 @@ export function PlayerRow({
   )
 }
 
-/** Name and a badge after it ("zählt"), on the left. */
+/** Profile picture and name, on the left. */
 export function PlayerRowTitle({
   className,
   ...props
@@ -204,36 +194,33 @@ export function PlayerRowTitle({
   return (
     <span
       data-slot="player-row-title"
-      className={cn("flex min-w-0 items-center gap-2.5", className)}
+      className={cn("flex min-w-0 items-center gap-3", className)}
       {...props}
     />
   )
 }
 
-/** The name, 18 px / 600; 21 px in tall rows. */
+/** The name, 18 px / 600. */
 export function PlayerRowName({ className, ...props }: ComponentProps<"span">) {
   return (
     <span
       data-slot="player-row-name"
-      className={cn(
-        "truncate text-lg font-semibold group-data-[size=lg]/player-row:text-[21px]",
-        className
-      )}
+      className={cn("truncate text-lg font-semibold", className)}
       {...props}
     />
   )
 }
 
 /**
- * The water around the Swimmer's row: bubbles rising now and then, and
- * once in a while a shark fin passing by. Nothing with reduced motion.
+ * The water around the Swimmer's row with an extra effect theme: bubbles
+ * rising now and then, and once in a while a shark fin passing by.
  */
 export function PlayerRowWater() {
   return (
     <span
       aria-hidden="true"
       data-slot="player-row-water"
-      className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit] motion-reduce:hidden [[data-motion=reduced]_&]:hidden"
+      className="pointer-events-none absolute inset-0 hidden overflow-hidden rounded-[inherit] still:hidden show:block"
     >
       {[
         "left-[38%] size-1.5 [animation-delay:0s]",
@@ -259,35 +246,38 @@ export function PlayerRowWater() {
   )
 }
 
-/** "ausgeschieden" in place of the lives. */
+/** "ausgeschieden" in place of the lives; fades in. */
 export function PlayerRowOut() {
   return (
-    <span className="shrink-0 text-sm text-muted-foreground">
+    <span className="shrink-0 animate-in text-sm text-muted-foreground duration-500 fade-in-0 still:animate-none">
       ausgeschieden
     </span>
   )
 }
 
-const lifeSegmentVariants = cva("h-2.5 flex-1 rounded-[5px]", {
-  variants: {
-    state: {
-      left: "bg-foreground",
-      /** A lost life stays as an outline (`--life-off`). */
-      lost: "shadow-[inset_0_0_0_1.5px_var(--life-off)]",
+const heartVariants = cva(
+  // A lost heart fades out, one won back by an undo fades in again.
+  "size-5.5 shrink-0 transition-[color,fill] duration-500 ease-out still:transition-none",
+  {
+    variants: {
+      state: {
+        left: "fill-destructive text-destructive",
+        /** A lost life stays as an outline (`--life-off`). */
+        lost: "fill-transparent text-life-off",
+      },
     },
-  },
-})
+  }
+)
 
-/** Lives as a bar of segments; lost ones stay as an outline. */
-export function LifeBar({ lives, of }: { lives: number; of: number }) {
+/** Lives as red hearts (`i05-leben-herzen`); lost ones stay as an outline. */
+export function LifeHearts({ lives, of }: { lives: number; of: number }) {
   return (
-    <span aria-hidden="true" className="flex w-21 shrink-0 gap-1">
+    <span aria-hidden="true" className="flex shrink-0 gap-1">
       {Array.from({ length: of }, (_, index) => (
-        <span
+        <Heart
           key={index}
-          className={lifeSegmentVariants({
-            state: index < lives ? "left" : "lost",
-          })}
+          strokeWidth={2}
+          className={heartVariants({ state: index < lives ? "left" : "lost" })}
         />
       ))}
     </span>
@@ -296,7 +286,7 @@ export function LifeBar({ lives, of }: { lives: number; of: number }) {
 
 export function SwimmerLabel() {
   return (
-    <span className="inline-flex shrink-0 items-center gap-1.5 text-[15px] font-semibold text-swimmer">
+    <span className="inline-flex shrink-0 animate-in items-center gap-1.5 text-[15px] font-semibold text-swimmer duration-500 fade-in-0 still:animate-none">
       <Waves className="size-5.5" aria-hidden="true" />
       schwimmt
     </span>

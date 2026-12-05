@@ -12,13 +12,18 @@ import { createPortal } from "react-dom"
 import { Sparkle } from "lucide-react"
 import { cva } from "class-variance-authority"
 import { playSound } from "@/lib/game-sounds"
-import { effectThemes, useEffectTheme } from "@/lib/effect-themes"
+import { effectThemes, useEffectsChoice } from "@/lib/effect-themes"
 import { cuesFor } from "@/lib/game-cues"
 import { changeBetween } from "@/rules-engine"
 import { cn } from "@/lib/utils"
 import type { CSSProperties, ReactNode } from "react"
 import type { Cue, CueType, WinnerKind } from "@/lib/game-cues"
-import type { EffectTheme, Lettering } from "@/lib/effect-themes"
+import type {
+  EffectShow,
+  EffectTheme,
+  Lettering,
+  TableMotion,
+} from "@/lib/effect-themes"
 import type { GameEvent, RuleSet } from "@/rules-engine"
 
 // The Game's animations and sounds (#64). `GameEffects` holds the stage the
@@ -34,16 +39,42 @@ import type { GameEvent, RuleSet } from "@/rules-engine"
 type Play = (cues: ReadonlyArray<Cue>) => void
 
 const PlayContext = createContext<Play>(() => {})
-const ThemeContext = createContext<EffectTheme>(effectThemes.comic)
+/** Until when changes of the shown Game play nothing (ms since epoch). */
+const QuietContext = createContext<{ current: number }>({ current: 0 })
 
-/** The effect theme of the stage, for the effects on it. */
-function useTheme() {
-  return useContext(ThemeContext)
+const MotionContext = createContext<TableMotion>("standard")
+
+/** How the table under the stage moves (`data-effects`, `ParticipantRows`). */
+export function useTableMotion(): TableMotion {
+  return useContext(MotionContext)
+}
+
+/** How long `useQuietGameCues` keeps the next change quiet. */
+const QUIET_FOR = 2000
+const ThemeContext = createContext<EffectTheme>(effectThemes.standard)
+
+/** The show of the stage's theme, for the effects that only it shows. */
+function useShow(): EffectShow {
+  const { show } = useContext(ThemeContext)
+  if (!show) throw new Error("The effect theme has no show.")
+  return show
 }
 
 /** Plays cues on the nearest `GameEffects`; does nothing outside one. */
 export function useGameEffects(): Play {
   return useContext(PlayContext)
+}
+
+/**
+ * Keeps the next change of the shown Game quiet: for steps the server
+ * refused, which the screen drops again. Without it, dropping one step would
+ * look like an undo and rewind.
+ */
+export function useQuietGameCues(): () => void {
+  const quiet = useContext(QuietContext)
+  return useCallback(() => {
+    quiet.current = Date.now() + QUIET_FOR
+  }, [quiet])
 }
 
 /** How long each effect stays on the stage, in ms. */
@@ -81,26 +112,36 @@ function usePrefersReducedMotion() {
 }
 
 /**
- * The stage for the Game's effects, over the page it wraps. With reduced
- * motion (the device's setting, or `reducedMotion`) effects only fade
- * gently and nothing moves; sounds follow the sound switch alone. The
- * effects come in the effect theme chosen on the device.
+ * The stage for the Game's effects, over the page it wraps, in the Standard
+ * theme. As chosen on the device (`EffectsSetting`): with reduced motion (or
+ * the phone's "Bewegung reduzieren") effects only tint gently and nothing
+ * moves; with effects off nothing plays at all. Sounds follow the sound
+ * switch.
  */
 export function GameEffects({
-  reducedMotion,
+  theme: extra,
   children,
 }: {
-  /** Overrides the device's setting (for the playground). */
-  reducedMotion?: boolean
+  /** Another theme than Standard (for the playground). */
+  theme?: EffectTheme
   children: ReactNode
 }) {
-  const [theme] = useEffectTheme()
-  const sounds = useRef(theme)
-  sounds.current = theme
+  const choice = useEffectsChoice()
   const systemReduced = usePrefersReducedMotion()
+  const theme = choice === "off" ? null : (extra ?? effectThemes.standard)
+  const motion: TableMotion = !theme
+    ? "off"
+    : choice === "reduced" || systemReduced
+      ? "reduced"
+      : theme.show
+        ? "show"
+        : "standard"
+  const current = useRef(theme)
+  current.current = theme
   const reduced = useRef(false)
-  reduced.current = reducedMotion ?? systemReduced
+  reduced.current = motion === "reduced"
   const [items, setItems] = useState<Array<Item>>([])
+  const quiet = useRef(0)
   const timers = useRef(new Set<number>())
   const nextKey = useRef(0)
 
@@ -124,7 +165,9 @@ export function GameEffects({
     (cues) => {
       for (const cue of cues) {
         later(cue.at ?? 0, () => {
-          playSounds(cue, sounds.current)
+          // Effects switched off, also since the cue was played.
+          if (!current.current) return
+          playSounds(cue, current.current)
           const key = nextKey.current++
           setItems((shown) => [
             ...shown,
@@ -143,10 +186,14 @@ export function GameEffects({
   useEffect(() => setMounted(true), [])
   return (
     <PlayContext.Provider value={play}>
-      {children}
+      <QuietContext.Provider value={quiet}>
+        <MotionContext.Provider value={motion}>
+          {children}
+        </MotionContext.Provider>
+      </QuietContext.Provider>
       {mounted
         ? createPortal(
-            <ThemeContext.Provider value={theme}>
+            <ThemeContext.Provider value={theme ?? effectThemes.standard}>
               <div
                 aria-hidden="true"
                 data-slot="effect-stage"
@@ -172,7 +219,8 @@ export function GameEffects({
  * Plays the effects of each single step of a shown Game: an Event recorded
  * or taken back, a Tiebreak added. Nothing plays for the Game as first
  * shown, nor when several steps arrive at once (Rounds sent after being
- * offline, catching up after a lost connection).
+ * offline, catching up after a lost connection), nor for steps the server
+ * refused (`useQuietGameCues`).
  */
 export function useGameCues({
   ruleSet,
@@ -184,18 +232,19 @@ export function useGameCues({
   events: ReadonlyArray<GameEvent>
 }) {
   const play = useGameEffects()
+  const quiet = useContext(QuietContext)
   const shown = useRef(events)
   useEffect(() => {
     const before = shown.current
     shown.current = events
-    if (before === events) return
+    if (before === events || Date.now() < quiet.current) return
     try {
       const change = changeBetween(ruleSet, seatingOrder, before, events)
       if (change) play(cuesFor(change, ruleSet, events))
     } catch {
       // An Event log the rules refuse shows no effect.
     }
-  }, [events, ruleSet, seatingOrder, play])
+  }, [events, ruleSet, seatingOrder, play, quiet])
 }
 
 function playSounds(cue: Cue, { sounds }: EffectTheme) {
@@ -251,6 +300,8 @@ function playSounds(cue: Cue, { sounds }: EffectTheme) {
 }
 
 function CueView({ cue, reduced }: { cue: Cue; reduced: boolean }) {
+  const { show } = useContext(ThemeContext)
+  if (!show) return <SoftCue cue={cue} />
   switch (cue.type) {
     case "lifeLost":
       return <LifeLost ids={cue.ids} reduced={reduced} />
@@ -281,6 +332,38 @@ function CueView({ cue, reduced }: { cue: Cue; reduced: boolean }) {
     case "longGame":
       return <SweatingClock reduced={reduced} />
   }
+}
+
+/**
+ * The Standard theme's effects: no show, only a soft tint over the rows a
+ * step changed; the table itself changes smoothly (`ParticipantRows`).
+ */
+function SoftCue({ cue }: { cue: Cue }) {
+  switch (cue.type) {
+    case "lifeLost":
+      return <SoftTints ids={cue.ids} tone="hit" />
+    case "bomb":
+      return <SoftTints ids={cue.hit} tone="hit" />
+    case "swimmer":
+      return <SoftTints ids={[cue.id]} tone="swimmer" />
+    case "out":
+      return <SoftTints ids={cue.ids} tone="out" />
+    default:
+      return null
+  }
+}
+
+function SoftTints({
+  ids,
+  tone,
+}: {
+  ids: ReadonlyArray<string>
+  tone: "hit" | "swimmer" | "out"
+}) {
+  const boxes = useBoxes(ids)
+  return boxes.map(({ id, box }) => (
+    <Tint key={id} box={box} tone={tone} strength={0.2} />
+  ))
 }
 
 // ---- Helpers ----------------------------------------------------------------
@@ -497,7 +580,7 @@ const letteringVariants = cva(
 )
 
 function useLettering(size: LetteringSize) {
-  return letteringVariants({ lettering: useTheme().lettering, size })
+  return letteringVariants({ lettering: useShow().lettering, size })
 }
 
 /** A word popping up and fading: "BONK!", "Getroffen!". */
@@ -636,7 +719,7 @@ function Bubbles({
 
 /** A heart over the row's lives that bursts into splinters. */
 function HeartBreaks({ box, delay = 0 }: { box: Box; delay?: number }) {
-  const { icons, pieces } = useTheme()
+  const { icons, pieces } = useShow()
   const x = box.left + box.width - 62
   const y = box.top + box.height / 2
   return (
@@ -715,7 +798,7 @@ function HitRowWithWord({
   box: Box
   reduced: boolean
 }) {
-  const word = useTheme().words.hit
+  const word = useShow().words.hit
   return (
     <>
       <HitRow id={id} box={box} reduced={reduced} />
@@ -752,7 +835,7 @@ function BombThrown({
   })
   const boxes = useBoxes(hit)
   const [throwerBox] = useState(() => boxOf(rowOf(thrower)))
-  const { icons, words, pieces } = useTheme()
+  const { icons, words, pieces } = useShow()
   const blast = 800
   useOnStage(() => {
     const row = rowOf(thrower)
@@ -911,7 +994,7 @@ function Tiebreak({
     return box ? center(box) : null
   })
   const boxes = useBoxes(ids)
-  const { icons } = useTheme()
+  const { icons } = useShow()
   return (
     <>
       {middle ? (
@@ -1095,7 +1178,7 @@ const bannerVariants = cva(
 )
 
 function ExtraRound({ deal, reduced }: { deal: number; reduced: boolean }) {
-  const { icons, words } = useTheme()
+  const { icons, words } = useShow()
   return (
     <Banner tone="round" reduced={reduced} icon={<icons.extraRound />}>
       {words.extraRound(deal)}
@@ -1104,7 +1187,7 @@ function ExtraRound({ deal, reduced }: { deal: number; reduced: boolean }) {
 }
 
 function Bomber({ reduced }: { reduced: boolean }) {
-  const { icons, words } = useTheme()
+  const { icons, words } = useShow()
   return (
     <Banner tone="bomb" reduced={reduced} icon={<icons.bomber />}>
       {words.bomber}
@@ -1124,7 +1207,7 @@ function Banner({
   reduced: boolean
   children: ReactNode
 }) {
-  const { lettering } = useTheme()
+  const { lettering } = useShow()
   return (
     <At
       x={window.innerWidth / 2}
@@ -1164,7 +1247,7 @@ function Banner({
 
 /** A splash and a lifebuoy dropping onto the new Swimmer's row. */
 function BecameSwimmer({ id, reduced }: { id: string; reduced: boolean }) {
-  const { icons } = useTheme()
+  const { icons } = useShow()
   const [box] = useState(() => boxOf(rowOf(id)))
   if (!box) return null
   if (reduced) return <Tint box={box} tone="swimmer" strength={0.3} />
@@ -1224,7 +1307,7 @@ function WentOut({
   reduced: boolean
 }) {
   const boxes = useBoxes(ids)
-  const { icons, words } = useTheme()
+  const { icons, words } = useShow()
   useOnStage(() => {
     if (reduced) return
     for (const id of ids) {
@@ -1377,7 +1460,7 @@ function GameStarts({
 }) {
   const boxes = useBoxes(ids)
   const origin = { x: window.innerWidth / 2, y: window.innerHeight + 40 }
-  const steps = useTheme().words.countdown
+  const steps = useShow().words.countdown
   const count = useLettering("huge")
   const go = useLettering("big")
   return (
@@ -1469,7 +1552,7 @@ const undoLabelVariants = cva(
 
 /** Undo: the screen rewinds like a video tape. */
 function Rewinding({ reduced }: { reduced: boolean }) {
-  const { icons, words, lettering } = useTheme()
+  const { icons, words, lettering } = useShow()
   useOnStage(() => {
     if (reduced) return
     pageElement()?.animate(
@@ -1539,7 +1622,7 @@ function Rewinding({ reduced }: { reduced: boolean }) {
 }
 
 function Confetti() {
-  const { confetti } = useTheme().pieces
+  const { confetti } = useShow().pieces
   const [pieces] = useState(() =>
     Array.from({ length: 80 }, (_, i) => ({
       x: Math.random() * window.innerWidth,
@@ -1583,7 +1666,7 @@ function WinnerShown({
   kind: WinnerKind
   reduced: boolean
 }) {
-  const { icons, words } = useTheme()
+  const { icons } = useShow()
   const x = window.innerWidth / 2
   const y = window.innerHeight * 0.4
   const enter: Array<Keyframe> = reduced
@@ -1600,11 +1683,12 @@ function WinnerShown({
         { transform: "translateY(0) scale(1)", opacity: 1, offset: 0.85 },
         { transform: "translateY(-30px) scale(0.9)", opacity: 0 },
       ]
+  // Unbreakable and Untouchable keep their names in every theme.
   const label =
     kind === "unbreakable"
-      ? words.unbreakable
+      ? "Unbreakable"
       : kind === "untouchable"
-        ? words.untouchable
+        ? "Untouchable"
         : null
   return (
     <>
@@ -1724,7 +1808,7 @@ function WinnerShown({
 
 /** Sparkles flashing around a point: the shine on the trophy. */
 function Shine({ x, y, delay }: { x: number; y: number; delay: number }) {
-  const { sparkle: Twinkle } = useTheme().icons
+  const { sparkle: Twinkle } = useShow().icons
   return Array.from({ length: 8 }, (_, i) => {
     const angle = (i / 8) * Math.PI * 2
     return (
@@ -1815,7 +1899,7 @@ function CloseCall({ reduced }: { reduced: boolean }) {
 
 /** A long Game: a clock that sweats. */
 function SweatingClock({ reduced }: { reduced: boolean }) {
-  const { icons, words } = useTheme()
+  const { icons, words } = useShow()
   const x = window.innerWidth / 2
   const y = window.innerHeight * 0.3
   return (

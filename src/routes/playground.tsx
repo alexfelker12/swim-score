@@ -1,7 +1,6 @@
 import { useState } from "react"
 import { Link, createFileRoute } from "@tanstack/react-router"
 import {
-  Accessibility,
   Award,
   Bell,
   Bomb,
@@ -12,13 +11,13 @@ import {
   HeartCrack,
   HeartPulse,
   Layers,
+  Palette,
   Play,
   RotateCcw,
   ShieldCheck,
   Swords,
   Trophy,
   Undo2,
-  Volume2,
   Waves,
 } from "lucide-react"
 import {
@@ -50,11 +49,10 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item"
-import { Switch } from "@/components/ui/switch"
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { effectThemeList, useEffectTheme } from "@/lib/effect-themes"
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
+import { effectThemes, extraThemes } from "@/lib/effect-themes"
+import { EffectsSetting, SoundSetting } from "@/components/effect-settings"
 import { describeExtraRound, describeLastEvent, nameOf } from "@/lib/game-text"
-import { useSoundOn } from "@/lib/game-sounds"
 import { preview, replay, standardRuleSet } from "@/rules-engine"
 import type { ReactNode } from "react"
 import type { Cue } from "@/lib/game-cues"
@@ -87,29 +85,27 @@ const seatingOrder = participants.map((p) => p.id)
 const ruleSet = standardRuleSet
 const name = nameOf(participants)
 
+/** The themes to try here: Standard, and the extras not yet in the Game. */
+const themes = [effectThemes.standard, ...extraThemes]
+
 function PlaygroundPage() {
-  const [reducedMotion, setReducedMotion] = useState(false)
+  const [themeId, setThemeId] = useState<EffectThemeId>("standard")
   return (
-    <GameEffects reducedMotion={reducedMotion || undefined}>
-      <Playground
-        reducedMotion={reducedMotion}
-        onReducedMotion={setReducedMotion}
-      />
+    <GameEffects theme={effectThemes[themeId]}>
+      <Playground themeId={themeId} onTheme={setThemeId} />
     </GameEffects>
   )
 }
 
 function Playground({
-  reducedMotion,
-  onReducedMotion,
+  themeId,
+  onTheme,
 }: {
-  reducedMotion: boolean
-  onReducedMotion: (reduced: boolean) => void
+  themeId: EffectThemeId
+  onTheme: (id: EffectThemeId) => void
 }) {
   const [events, setEvents] = useState<Array<GameEvent>>([])
   const [bombMode, setBombMode] = useState(false)
-  const [soundOn, setSoundOn] = useSoundOn()
-  const [theme, setTheme] = useEffectTheme()
   const play = useGameEffects()
   const state = replay(ruleSet, seatingOrder, events)
   useGameCues({ ruleSet, seatingOrder, events })
@@ -245,7 +241,7 @@ function Playground({
   ]
 
   return (
-    <Page data-motion={reducedMotion ? "reduced" : undefined}>
+    <Page>
       <PageHeader>
         <PageHeaderBack render={<Link to="/" />} label="Zur Startseite" />
         <PageHeaderContent>
@@ -353,18 +349,31 @@ function Playground({
           <SectionDescription>
             Jeder Effekt für sich, auf die Zeilen oben, im gewählten Theme.
           </SectionDescription>
-          <Tabs
-            value={theme.id}
-            onValueChange={(id) => setTheme(id as EffectThemeId)}
-          >
-            <TabsList aria-label="Theme" className="w-full">
-              {effectThemeList.map((option) => (
-                <TabsTrigger key={option.id} value={option.id}>
-                  {option.name}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </Tabs>
+          <ItemGroup className="gap-0">
+            <Item variant="row" size="menu" className="flex-nowrap">
+              <ItemMedia>
+                <Palette />
+              </ItemMedia>
+              <ItemContent>
+                <ItemTitle id="playground-theme">Theme</ItemTitle>
+              </ItemContent>
+              <NativeSelect
+                size="sm"
+                aria-labelledby="playground-theme"
+                className="max-w-48 min-w-0 shrink"
+                value={themeId}
+                onChange={(event) =>
+                  onTheme(event.target.value as EffectThemeId)
+                }
+              >
+                {themes.map((theme) => (
+                  <NativeSelectOption key={theme.id} value={theme.id}>
+                    {theme.name}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </Item>
+          </ItemGroup>
           <div className="grid grid-cols-2 gap-2">
             {single.map((effect) => (
               <Button
@@ -383,28 +392,12 @@ function Playground({
 
         <Section>
           <SectionTitle>Einstellungen</SectionTitle>
+          <SectionDescription>
+            Dieselben wie im Profil und im Spiel-Menü.
+          </SectionDescription>
           <ItemGroup className="gap-0">
-            <Item variant="row" size="menu" render={<label />}>
-              <ItemMedia>
-                <Volume2 />
-              </ItemMedia>
-              <ItemContent>
-                <ItemTitle>Sound</ItemTitle>
-              </ItemContent>
-              <Switch checked={soundOn} onCheckedChange={setSoundOn} />
-            </Item>
-            <Item variant="row" size="menu" render={<label />}>
-              <ItemMedia>
-                <Accessibility />
-              </ItemMedia>
-              <ItemContent>
-                <ItemTitle>Bewegung reduzieren (Vorschau)</ItemTitle>
-              </ItemContent>
-              <Switch
-                checked={reducedMotion}
-                onCheckedChange={onReducedMotion}
-              />
-            </Item>
+            <EffectsSetting />
+            <SoundSetting />
           </ItemGroup>
         </Section>
       </div>

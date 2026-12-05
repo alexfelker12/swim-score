@@ -9,6 +9,19 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* The Game table's motion (#64), from `data-effects` on ParticipantRows:
+   `still:` without effects or with reduced motion (nothing moves or fades),
+   `show:` only with an extra effect theme. */
+@custom-variant still {
+    &:where([data-effects=off] *, [data-effects=reduced] *) {
+        @slot;
+    }
+    @media (prefers-reduced-motion: reduce) {
+        @slot;
+    }
+}
+@custom-variant show (&:where([data-effects=show] *));
+
 @theme inline {
     /* The Swimmer's row (#64): bobbing, bubbles, a fin now and then. */
     --animate-bob: bob 3.2s ease-in-out infinite;

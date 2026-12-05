@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query"
 import { Link, createFileRoute, notFound } from "@tanstack/react-router"
 import {
@@ -24,6 +24,12 @@ import {
   TablePrompt,
   TiebreakLoser,
 } from "@/components/game-board"
+import { EffectsSetting, SoundSetting } from "@/components/effect-settings"
+import {
+  GameEffects,
+  useGameCues,
+  useQuietGameCues,
+} from "@/components/game-effects"
 import { ResultRow, ResultTable, WinnerHeading } from "@/components/game-result"
 import { LinkField } from "@/components/link-field"
 import { PageFooter } from "@/components/page-footer"
@@ -83,7 +89,7 @@ import { useLiveGame } from "@/lib/use-live-game"
 import { useServerNow } from "@/lib/use-server-now"
 import { useShareLink } from "@/lib/use-share-link"
 import { useSheet } from "@/lib/use-sheet"
-import { preview } from "@/rules-engine"
+import { preview, standardRuleSet } from "@/rules-engine"
 import { gameChanged, gameQuery } from "@/lib/queries"
 import {
   cancelKey,
@@ -110,6 +116,17 @@ export const Route = createFileRoute("/_authenticated/games/$gameId")({
 })
 
 function GamePage() {
+  return (
+    <GameEffects>
+      <ShownGame />
+    </GameEffects>
+  )
+}
+
+const noEvents: Array<GameEvent> = []
+
+/** The Game as it stands, with the effects of each step (#64). */
+function ShownGame() {
   const { gameId } = Route.useParams()
   const { viewer } = Route.useRouteContext()
   const queryClient = useQueryClient()
@@ -134,14 +151,27 @@ function GamePage() {
     // Participants with an account let the server know they are here.
     present: Boolean(game && (game.isScorekeeper || game.canTakeOver)),
   })
-  if (!game) return <PageNotFound />
-  if (game.status === "finished") {
-    return <GameEnd game={game} viewerId={viewer.id} />
+  // The Scorekeeper sees their steps at once, so their effects play on the tap.
+  const shown =
+    game && game.status === "running" ? withQueuedSteps(game, queue) : game
+  const participants = game?.participants
+  const seatingOrder = useMemo(
+    () => (participants ?? []).map((p) => p.id),
+    [participants]
+  )
+  useGameCues({
+    ruleSet: game?.ruleSet ?? standardRuleSet,
+    seatingOrder,
+    events: shown?.events ?? noEvents,
+  })
+  if (!shown) return <PageNotFound />
+  if (shown.status === "finished") {
+    return <GameEnd game={shown} viewerId={viewer.id} />
   }
-  if (game.status === "cancelled") {
-    return <Cancelled game={game} viewerId={viewer.id} />
+  if (shown.status === "cancelled") {
+    return <Cancelled game={shown} viewerId={viewer.id} />
   }
-  return <GameTable game={withQueuedSteps(game, queue)} viewerId={viewer.id} />
+  return <GameTable game={shown} viewerId={viewer.id} />
 }
 
 type Sheet =
@@ -193,6 +223,7 @@ function GameTable({ game, viewerId }: { game: GameView; viewerId: string }) {
   // Rounds refused because someone else took over: told in one sheet,
   // also when they come back after it opened.
   const discarded = useRef(0)
+  const quietCues = useQuietGameCues()
   const {
     record,
     undo,
@@ -203,6 +234,7 @@ function GameTable({ game, viewerId }: { game: GameView; viewerId: string }) {
     unsentRounds,
   } = useGameSteps(game.id, viewerId, {
     onRefused: ({ code, discardedRounds: rounds, afterOffline }) => {
+      quietCues()
       if (code === "notScorekeeper") {
         // Told by the sheet once the Game shows who keeps score now.
         if (sheet?.kind === "replaced") {
@@ -365,9 +397,6 @@ function GameTable({ game, viewerId }: { game: GameView; viewerId: string }) {
         states={state.participants}
         dealer={state.dealer}
         startingLives={ruleSet.startingLives}
-        scorekeeperParticipantId={
-          isScorekeeper ? null : game.scorekeeperParticipantId
-        }
         bombMode={bombMode}
         hideOut={hideOut}
         onTap={isScorekeeper && !waiting ? tap : null}
@@ -737,9 +766,12 @@ function GameEnd({ game, viewerId }: { game: GameView; viewerId: string }) {
   const name = nameOf(game.participants)
   const meta = describeGameLength(game.events, state, game.participants.length)
   const [error, setError] = useState<string | null>(null)
+  const quietCues = useQuietGameCues()
   const { undo, waiting } = useGameSteps(game.id, viewerId, {
-    onRefused: ({ code }) =>
-      setError(stepErrors[code] ?? "Das ließ sich nicht zurücknehmen."),
+    onRefused: ({ code }) => {
+      quietCues()
+      setError(stepErrors[code] ?? "Das ließ sich nicht zurücknehmen.")
+    },
   })
   const minutesLeft = useMinutesLeft(game.undoableUntil)
   return (
@@ -1068,6 +1100,8 @@ function GameMenu({
           </ItemContent>
           <Switch checked={hideOut} onCheckedChange={onHideOut} />
         </Item>
+        <EffectsSetting />
+        <SoundSetting />
         {onCancel ? (
           <MenuItem icon={<CircleX />} tone="destructive" onClick={onCancel}>
             Spiel abbrechen

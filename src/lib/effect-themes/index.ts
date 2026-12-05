@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react"
 import { arcade } from "./arcade"
 import { comic } from "./comic"
 import { medieval } from "./medieval"
+import { standard } from "./standard"
 import type { ComponentType } from "react"
 import type { Sound } from "@/lib/game-sounds"
 
@@ -10,8 +11,11 @@ import type { Sound } from "@/lib/game-sounds"
 // when and where (choreography, timing, colours of the meaning: red for a
 // lost Life, blue for the Swimmer); a theme brings the assets. A new theme is
 // one more file here, put into `effectThemes`.
+//
+// Standard has no show: the table changes smoothly, with quiet sounds. The
+// extras (Comic, Arcade, Ritter) put a show on the stage on top.
 
-export type EffectThemeId = "comic" | "arcade" | "medieval"
+export type EffectThemeId = "standard" | "comic" | "arcade" | "medieval"
 
 /** An icon or picture, sized and coloured by the effect (lucide or own SVG). */
 export type EffectIcon = ComponentType<{
@@ -60,8 +64,14 @@ export type EffectTheme = {
   id: EffectThemeId
   /** Shown where the theme is chosen. */
   name: string
-  lettering: Lettering
   sounds: Record<SoundSlot, Sound>
+  /** What the theme shows on the stage; null shows nothing but soft tints. */
+  show: EffectShow | null
+}
+
+/** The assets of a theme's show on the stage. */
+export type EffectShow = {
+  lettering: Lettering
   icons: {
     /** Over the row's lives as a Life is lost. */
     hit: EffectIcon
@@ -103,8 +113,6 @@ export type EffectTheme = {
     /** One after another at the start; the last one is the "go". */
     countdown: Array<string>
     undo: string
-    unbreakable: string
-    untouchable: string
     bomber: string
     longGame: string | null
   }
@@ -122,54 +130,70 @@ export type EffectTheme = {
 }
 
 export const effectThemes: Record<EffectThemeId, EffectTheme> = {
+  standard,
   comic,
   arcade,
   medieval,
 }
 
-export const effectThemeList = Object.values(effectThemes)
+/** The extras: for now only on the playground, not in the Game. */
+export const extraThemes = [comic, arcade, medieval]
 
-// ---- The theme chosen on this device ---------------------------------------
+// ---- The effects chosen on this device ------------------------------------
 
-const STORAGE_KEY = "swim-score:effect-theme"
-const DEFAULT: EffectThemeId = "comic"
+/**
+ * How the Game shows its steps on this device: Standard, Standard with
+ * reduced motion (nothing moves, rows only tint), or "off": no animations,
+ * effects or sounds at all.
+ */
+export type EffectsChoice = "standard" | "reduced" | "off"
+
+const STORAGE_KEY = "swim-score:effects"
+const DEFAULT: EffectsChoice = "standard"
 const listeners = new Set<() => void>()
-let chosen: EffectThemeId | null = null
+let chosen: EffectsChoice | null = null
 
-function isThemeId(value: unknown): value is EffectThemeId {
-  return typeof value === "string" && value in effectThemes
+function isChoice(value: unknown): value is EffectsChoice {
+  return value === "standard" || value === "reduced" || value === "off"
 }
 
-function chosenTheme(): EffectThemeId {
+function chosenEffects(): EffectsChoice {
   if (chosen) return chosen
   try {
     const stored = window.localStorage.getItem(STORAGE_KEY)
-    chosen = isThemeId(stored) ? stored : DEFAULT
+    // An extra chosen on the playground before counts as Standard.
+    chosen = isChoice(stored) ? stored : DEFAULT
   } catch {
     chosen = DEFAULT
   }
   return chosen
 }
 
-export function setEffectTheme(id: EffectThemeId) {
-  chosen = id
+export function setEffects(choice: EffectsChoice) {
+  chosen = choice
   try {
-    window.localStorage.setItem(STORAGE_KEY, id)
+    window.localStorage.setItem(STORAGE_KEY, choice)
   } catch {
     // Not kept for next time; the choice still applies now.
   }
   listeners.forEach((listener) => listener())
 }
 
-/** The effect theme chosen on this device (Comic unless chosen). */
-export function useEffectTheme(): [EffectTheme, (id: EffectThemeId) => void] {
-  const id = useSyncExternalStore(
+/** The effects chosen on this device (Standard unless chosen). */
+export function useEffectsChoice(): EffectsChoice {
+  return useSyncExternalStore(
     (listener) => {
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
-    chosenTheme,
+    chosenEffects,
     () => DEFAULT
   )
-  return [effectThemes[id], setEffectTheme]
 }
+
+/**
+ * How the table moves (`data-effects` on `ParticipantRows`): "off" and
+ * "reduced" not at all, "standard" smoothly, "show" with an extra's Swimmer
+ * in the water. Set by `GameEffects`.
+ */
+export type TableMotion = "off" | "reduced" | "standard" | "show"

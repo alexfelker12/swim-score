@@ -10,6 +10,7 @@ import {
   undoEvent,
 } from "./games"
 import { addGuest, createGroup, getGroup } from "./groups"
+import { getProfile, setAvatar } from "./profile"
 import { joinViaInvite } from "./testing/groups"
 import { createTestApp, signUp } from "./testing/test-app"
 import type { App } from "./app"
@@ -151,6 +152,31 @@ describe("a Game's Participants", () => {
         playerIds: [lena, players.Anna],
       })
     ).rejects.toMatchObject({ code: "unknownPlayer" })
+  })
+  it("show their profile pictures, Guests and those without one their initial", async () => {
+    const { app, anna, ben, groupId, players } = await table()
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1])
+    const webp = new Uint8Array([
+      0x52, 0x49, 0x46, 0x46, 4, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, 1,
+    ])
+    await setAvatar(app, ben.headers, {
+      avatar: png,
+      large: webp,
+      source: webp,
+      crop: { x: 0, y: 0, size: 1 },
+    })
+    const { id: gameId } = await startGame(app, anna.headers, {
+      groupId,
+      playerIds: [players.Anna, players.Ben, players.Carla],
+    })
+
+    const { participants } = await getGame(app, anna.headers, { gameId })
+
+    expect(participants.map((p) => [p.name, p.image])).toEqual([
+      ["Anna", null],
+      ["Ben", (await getProfile(app, ben.headers)).image],
+      ["Carla", null],
+    ])
   })
 })
 

@@ -41,7 +41,7 @@ export function SeatList({
 }
 
 const seatRowVariants = cva(
-  "relative flex h-14 items-center gap-1 rounded-[14px] border-[1.5px] border-border bg-card pr-1",
+  "relative isolate flex h-14 items-center gap-1 rounded-[14px] border-[1.5px] border-border bg-card pr-1",
   {
     variants: {
       state: {

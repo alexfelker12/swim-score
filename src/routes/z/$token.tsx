@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useMemo, useState } from "react"
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query"
 import { Link, createFileRoute, notFound } from "@tanstack/react-router"
 import {
@@ -13,6 +13,7 @@ import {
   LinkGoneFooter,
   LinkGoneTitle,
 } from "@/components/link-gone"
+import { GameEffects, useGameCues } from "@/components/game-effects"
 import { AppMark } from "@/components/logo"
 import {
   PageHeader,
@@ -62,11 +63,23 @@ function SpectatorPage() {
     version: game?.version ?? null,
     onChange: () => void spectatorGameChanged(queryClient, token),
   })
-  return game ? <LiveGame game={game} /> : <GameOver />
+  return game ? (
+    <GameEffects>
+      <LiveGame game={game} />
+    </GameEffects>
+  ) : (
+    <GameOver />
+  )
 }
 
 function LiveGame({ game }: { game: SpectatorView }) {
   const { state } = game
+  const seatingOrder = useMemo(
+    () => game.participants.map((p) => p.id),
+    [game.participants]
+  )
+  // The effects of each step, as for the Participants (#64).
+  useGameCues({ ruleSet: game.ruleSet, seatingOrder, events: game.events })
   const name = nameOf(game.participants)
   return (
     <Page height="screen">
@@ -93,7 +106,6 @@ function LiveGame({ game }: { game: SpectatorView }) {
         states={state.participants}
         dealer={state.dealer}
         startingLives={game.ruleSet.startingLives}
-        scorekeeperParticipantId={game.scorekeeperParticipantId}
       />
       <div className="shrink-0 px-4 pt-3 pb-5">
         <LastEventBar
