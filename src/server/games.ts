@@ -51,6 +51,8 @@ export type GameParticipant = {
   id: string
   playerId: string
   name: string
+  /** The profile picture; null for Guests and those without one. */
+  image: string | null
   guest: boolean
   summary: ParticipantSummary | null
 }
@@ -227,6 +229,7 @@ export async function getGame(
     id: p.id,
     playerId: p.playerId,
     name: playerName(p.player),
+    image: p.player.user?.image ?? null,
     guest: isGuest(p.player),
     summary:
       p.won === null
@@ -833,7 +836,7 @@ function loadGame(app: App, where: SQL) {
         with: {
           player: {
             columns: { name: true, userId: true, formerNumber: true },
-            with: { user: { columns: { name: true } } },
+            with: { user: { columns: { name: true, image: true } } },
           },
         },
       },

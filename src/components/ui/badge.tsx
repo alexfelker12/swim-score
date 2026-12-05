@@ -12,7 +12,7 @@ const badgeVariants = cva(
         /** "Verwalter": pill in `primary` on `primary-muted`. */
         primary:
           "h-auto rounded-full bg-primary-muted px-2.25 py-0.75 text-[13px] text-primary",
-        /** "Gast", "du", "zählt": muted pill. */
+        /** "Gast", "du": muted pill. */
         muted:
           "h-auto rounded-full bg-muted px-2.25 py-0.75 text-[13px] text-muted-foreground",
         /** A plain note beside a name ("du", "Gast, von Ben angelegt"): 13 px muted, no pill. */

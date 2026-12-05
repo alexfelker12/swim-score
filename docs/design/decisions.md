@@ -30,11 +30,11 @@ Alles, was beim Entwurf entschieden wurde, und was davon von der Spec (#1), den 
 ## Spielansicht (#5–#10)
 
 - Eine Zeile pro Teilnehmer in Sitzreihenfolge. **Tipp auf eine Zeile heißt: diese Person verliert die Runde.**
-- **Zeilenhöhe passt sich an**, damit 9 Spieler ohne Scrollen passen. Die Höhe ist `floor((verfügbare Höhe − 6 × (n − 1)) / n)`, begrenzt auf 52–88 px, mit 6 px Abstand. Ab 70 px wird die Schrift größer.
-- **Leben:** Balken mit 3 Segmenten (84 × 10 px, Radius 5). Verlorene Segmente bleiben als Umriss sichtbar (`--life-off`).
-  - Herzen sind die Alternative. Striche, Punkte, Zahl und Kreis wurden verworfen.
-  - Ein Schalter, mit dem jeder seine Darstellung selbst wählt, ist nur eine Überlegung und nicht entschieden. Er wird nicht gebaut.
-- **Dealer:** Pill-Badge mit Karten-Icon, das aus der **unteren linken Ecke** der Zeile ragt (`left: -6px; bottom: -7px; height: 20px`, Ring in Hintergrundfarbe).
+- **Feste Zeilenhöhe** 68 px mit 8 px Abstand (#64, vorher 52–88 px je nach Platz). Links das Profilbild (44 px, Gäste mit gestricheltem Ring und Initiale), daneben der Name; unter dem Namen ist Platz für einen späteren Titel. Mehr Spieler, als auf den Bildschirm passen, scrollen.
+- **Leben:** rote Herzen (`i05-leben-herzen`, #64, vorher Balken). Verlorene Herzen bleiben als Umriss sichtbar (`--life-off`).
+  - Striche, Punkte, Zahl, Kreis und Balken wurden verworfen.
+- **Dealer:** Pill-Badge mit Karten-Icon, das aus der **unteren linken Ecke** der Zeile ragt (`left: -6px; bottom: -7px; height: 20px`, Ring in Hintergrundfarbe). Aus dieser Ecke scheint ein Glow in `primary` über die Karte des Dealers und endet an ihrem Rand (#64). Wechselt der Dealer, schrumpfen Badge und Glow auf der einen Karte weg und wachsen auf der nächsten heraus.
+- **Kein „zählt“ an der Zeile** (#64): Wer zählt, steht in der Statuszeile.
 - **Schwimmer:** blaue Umrandung, Wellen-Icon und „schwimmt“ anstelle der Leben.
 - **Ausgeschieden:** gestrichelter Rand, Deckkraft 0,5, „ausgeschieden“. Die Zeile bleibt an ihrem Platz.
 - **Kopf:** Zurück, „Runde N“ mit Gruppenname darunter (bei Extra-Runde: „Extra-Runde, Dealer bleibt X“), Menü (⋯).

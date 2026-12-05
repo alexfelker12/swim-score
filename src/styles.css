@@ -3,10 +3,30 @@
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/ibm-plex-sans";
 @import "@fontsource/roboto/500.css";
+/* Lettering of the effect themes Arcade and Ritter (#64); loaded on first use. */
+@import "@fontsource/press-start-2p/latin-400.css";
+@import "@fontsource/pirata-one/latin-400.css";
 
 @custom-variant dark (&:is(.dark *));
 
+/* The Game table's motion (#64), from `data-effects` on ParticipantRows:
+   `still:` without effects or with reduced motion (nothing moves or fades),
+   `show:` only with an extra effect theme. */
+@custom-variant still {
+    &:where([data-effects=off] *, [data-effects=reduced] *) {
+        @slot;
+    }
+    @media (prefers-reduced-motion: reduce) {
+        @slot;
+    }
+}
+@custom-variant show (&:where([data-effects=show] *));
+
 @theme inline {
+    /* The Swimmer's row (#64): bobbing, bubbles, a fin now and then. */
+    --animate-bob: bob 3.2s ease-in-out infinite;
+    --animate-bubble: bubble 4.6s ease-out infinite;
+    --animate-fin: fin 15s linear 4s infinite;
     --color-destructive-foreground: var(--destructive-foreground);
     --color-primary-muted: var(--primary-muted);
     --color-swimmer: var(--swimmer);
@@ -23,6 +43,8 @@
     --color-google-stroke: var(--google-stroke);
     --color-google-text: var(--google-text);
     --font-google: "Google Sans", "Roboto", system-ui, sans-serif;
+    --font-arcade: "Press Start 2P", ui-monospace, monospace;
+    --font-medieval: "Pirata One", Georgia, serif;
     --font-heading: var(--font-sans);
     --font-sans: 'IBM Plex Sans Variable', sans-serif;
     --color-sidebar-ring: var(--sidebar-ring);
@@ -282,3 +304,54 @@
     }
 }
 
+
+/* The Swimmer's row (#64), see PlayerRow and PlayerRowWater. `translate`
+   leaves `scale` free for the press feedback; no rotation, which frays the
+   row's border. */
+@keyframes bob {
+    0%, 100% {
+        translate: 0 0;
+    }
+    25% {
+        translate: 0 -2px;
+    }
+    75% {
+        translate: 0 2px;
+    }
+}
+
+@keyframes bubble {
+    0% {
+        translate: 0 0;
+        opacity: 0;
+    }
+    10% {
+        opacity: 0.8;
+    }
+    60% {
+        translate: 3px -40px;
+        opacity: 0;
+    }
+    100% {
+        translate: 3px -40px;
+        opacity: 0;
+    }
+}
+
+@keyframes fin {
+    0% {
+        translate: -30px 0;
+        opacity: 0;
+    }
+    2% {
+        opacity: 0.9;
+    }
+    22% {
+        translate: 520px 0;
+        opacity: 0.9;
+    }
+    23%, 100% {
+        translate: 520px 0;
+        opacity: 0;
+    }
+}

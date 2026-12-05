@@ -17,6 +17,7 @@ import {
   PageHeaderBack,
   PageHeaderTitle,
 } from "@/components/page-header"
+import { EffectsSetting, SoundSetting } from "@/components/effect-settings"
 import { PersonalStats } from "@/components/personal-stats"
 import {
   ProfileHeading,
@@ -47,6 +48,7 @@ import {
   FieldTitle,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { ItemGroup } from "@/components/ui/item"
 import { RadioGroup, RadioSegment } from "@/components/ui/radio-group"
 import { Separator } from "@/components/ui/separator"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -360,6 +362,14 @@ function Details({ profile }: { profile: Profile }) {
             </RadioSegment>
           ))}
         </RadioGroup>
+      </Field>
+      <Field>
+        <FieldTitle>Spiel</FieldTitle>
+        <ItemGroup className="gap-0">
+          <EffectsSetting />
+          <SoundSetting />
+        </ItemGroup>
+        <FieldDescription>Gilt für dieses Gerät.</FieldDescription>
       </Field>
       <InstallApp />
 
